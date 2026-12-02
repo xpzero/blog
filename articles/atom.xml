@@ -1590,7 +1590,7 @@
 <li class=""><code>context.messages</code>：循环层的工作账本，就是运行期间装着对话记录的那个列表，起点是运行开始时从 <code>state.messages</code> 复制的快照，之后边跑边追加；</li>
 <li class=""><code>state.messages</code>：循环层对外暴露的状态，只通过 <code>message_end</code> 事件进账，也就是消费链第一层里那本“已完成”的账。</li>
 </ul>
-<p>前两本在循环层内部，随运行生死；第三本跨运行存活，是下一次运行的起点。分开记账的原因：运行结束时要回答"这次新增了什么"（给重试和落盘对账），也要回答"现在全部是什么"（给下一次投影）。</p>
+<p>前两本在循环层内部，随运行生死；第三本跨运行存活，是下一次运行的起点。分开记账的原因：运行结束时要回答"这次新增了什么"（给重试和落盘对账），也要回答"现在全部是什么"（给下一次运行当起点）。</p>
 <p>补一句 transcript 的名分：对话记录运行期间装在 <code>context.messages</code> 里（占位、替换都发生在它身上），定稿后沉淀进 <code>state.messages</code>，源码给后者的注释就叫 Conversation transcript，而发给模型的请求带的，是投影转换后的又一份。</p>
 <h3 class="anchor anchorTargetStickyNavbar_Pa9U" id="失败也闭合">失败也闭合<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-lifecycle#%E5%A4%B1%E8%B4%A5%E4%B9%9F%E9%97%AD%E5%90%88" class="hash-link" aria-label="失败也闭合的直接链接" title="失败也闭合的直接链接" translate="no">​</a></h3>
 <p>最后一块：运行中途抛异常（不是模型报错，是代码异常），事件流会不会断在半空？不会。<code>Agent</code> 的运行包装器捕获异常后，<strong>合成一条失败的 assistant 消息，把剩余仪式补完</strong>：</p>
