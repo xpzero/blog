@@ -19,6 +19,8 @@
 <p>打开之前先立住问题。模型输出不可信，提示注入随时可能让它写出任意代码；执行模型写的代码，听起来等于把机器交出去。</p>
 <p>先给结论：pi 的沙盒是一个编译成 WebAssembly 的 QuickJS 解释器，跑在独立线程里；脚本没有进程、没有网络、没有文件系统，唯一的出口是调工具，工具调用与直接调用走同一条管线。一段脚本从 toolCall 进、toolResult 出，中间过五道关卡：物理隔离、词汇封锁、唯一的门、机械边界、先到者收口。</p>
 <p>本文源码核对自 <a href="https://github.com/earendil-works/pi" target="_blank" rel="noopener noreferrer" class="">earendil-works/pi</a> 仓库 commit <code>484da3a86</code>（QuickJS 运行时来自 <a href="https://www.npmjs.com/package/quickjs-wasi" target="_blank" rel="noopener noreferrer" class="">quickjs-wasi</a> 3.6.2）。文中两份运行证据：一份来自真实 pi 会话的记录（2026-11-11，模型写一篇 Tauri 文章时用 codemode 查资料），一份来自我的验证脚本：跑的是真实的 QuickJS、真实的 worker 线程与消息协议，只有工具换成替身，性质随文标注。</p>
+<p>整条链路先立一张地图，五个步骤，每步带上它的边界：</p>
+<div class="myMarkmap_L_os"><svg width="auto" height="auto"></svg><div></div></div>
 <h2 class="anchor anchorTargetStickyNavbar_Pa9U" id="沙盒把是否越权变成无从越权">沙盒：把"是否越权"变成"无从越权"<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-codemode-sandbox#%E6%B2%99%E7%9B%92%E6%8A%8A%E6%98%AF%E5%90%A6%E8%B6%8A%E6%9D%83%E5%8F%98%E6%88%90%E6%97%A0%E4%BB%8E%E8%B6%8A%E6%9D%83" class="hash-link" aria-label="沙盒：把&quot;是否越权&quot;变成&quot;无从越权&quot;的直接链接" title="沙盒：把&quot;是否越权&quot;变成&quot;无从越权&quot;的直接链接" translate="no">​</a></h2>
 <p>沙盒（sandbox）指在一个受控环境里运行不可信代码，限制它能影响的范围。给 LLM 用的时候，它回答一个具体问题：模型写的代码会不会越权。</p>
 <p>实现思路分两派：</p>
@@ -112,7 +114,7 @@
 <p>验证脚本录到的一段消息流（跑的是真实的沙盒实现，工具是替身；节选，方向标签经整理）：</p>
 <div class="language-text codeBlockContainer_zGco theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_hN4B"><pre tabindex="0" class="prism-code language-text codeBlock_YCsJ thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_t_J6"><div class="token-line" style="color:#393A34"><span class="token plain">[ 3] VM→宿主   {"type":"call","id":1,"target":"tool","name":"list_files"}</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">[ 4] 宿主       工具 list_files 执行，参数: undefined</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">[ 5] 宿主→VM   {"type":"result","id":1,"ok":true,"payload":"[\"package.json\",\"README.md\",\"AGENTS.md\"]"}</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">[ 6] VM→宿主   {"type":"call","id":2,"target":"tool","name":"read_file","args":"{\"path\":\"package.json\"}"}</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">[ 7] 宿主       工具 read_file 执行，参数: {"path":"package.json"}</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">[ 8] 宿主→VM   {"type":"result","id":2,"ok":true,"payload":"{\"content\":\"…\"}"}</span><br></div></code></pre></div></div>
 <p><code>[ 3]</code> 到 <code>[ 5]</code> 是一次完整往返，<code>[ 6]</code> 到 <code>[ 8]</code> 是下一次。脚本视角里这是两个 <code>await</code>；桥上是一来一回各两条消息。脚本对线程、协议、序列化的存在完全无感。</p>
-<h3 class="anchor anchorTargetStickyNavbar_Pa9U" id="�机械边界时间内存输出">机械边界：时间、内存、输出<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-codemode-sandbox#%E6%9C%BA%E6%A2%B0%E8%BE%B9%E7%95%8C%E6%97%B6%E9%97%B4%E5%86%85%E5%AD%98%E8%BE%93%E5%87%BA" class="hash-link" aria-label="机械边界：时间、内存、输出的直接链接" title="机械边界：时间、内存、输出的直接链接" translate="no">​</a></h3>
+<h3 class="anchor anchorTargetStickyNavbar_Pa9U" id="机械边界时间内存输出">机械边界：时间、内存、输出<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-codemode-sandbox#%E6%9C%BA%E6%A2%B0%E8%BE%B9%E7%95%8C%E6%97%B6%E9%97%B4%E5%86%85%E5%AD%98%E8%BE%93%E5%87%BA" class="hash-link" aria-label="机械边界：时间、内存、输出的直接链接" title="机械边界：时间、内存、输出的直接链接" translate="no">​</a></h3>
 <p>这一段是分工哲学的具体化：模型拥有语义决策，写什么代码、调什么工具、传什么参数都归它；机械边界全部在系统手里。四条：</p>
 <ul>
 <li class="">超时：可配置，且期限算的是全程，排队花掉的时间照样计入；扣剩的时间才传给沙盒。沙盒包自身的默认是 300 秒。CLI 默认不配置时钟上限，兜底只剩内存、输出与中止。</li>
@@ -140,7 +142,7 @@
 <li class="">store：session 记账，成为会话文件里的 codemode-store 条目。</li>
 </ul>
 <p>对模型来说，codemode 和普通工具长得一样：一段文本进上下文。沙盒的全部机制对它透明，它不需要知道 worker、协议、prelude 的存在。</p>
-<h2 class="anchor anchorTargetStickyNavbar_Pa9U" id="三个值得搬走的设计">三个值得搬走的设计<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-codemode-sandbox#%E4%B8%89%E4%B8%AA%E5%80%BC%E5%BE%97%E6%90%AC%E8%B5%B0%E7%9A%84%E8%AE%BE%E8%AE%A1" class="hash-link" aria-label="三个值得搬走的设计的直接链接" title="三个�值得搬走的设计的直接链接" translate="no">​</a></h2>
+<h2 class="anchor anchorTargetStickyNavbar_Pa9U" id="三个值得搬走的设计">三个值得搬走的设计<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-codemode-sandbox#%E4%B8%89%E4%B8%AA%E5%80%BC%E5%BE%97%E6%90%AC%E8%B5%B0%E7%9A%84%E8%AE%BE%E8%AE%A1" class="hash-link" aria-label="三个值得搬走的设计的直接链接" title="三个值得搬走的设计的直接链接" translate="no">​</a></h2>
 <p>整条链路走完，有三个决定可以搬去别处。</p>
 <p><strong>没有，而非拦截。</strong> 危险接口不是被拦下来的，是不存在的。词汇表就是白名单：表里有的才存在，表里没有的查无此词。于是审计问题从"危险都拦全了吗"（这个问题本身列不完）变成"注入了什么"（一张数得清的清单，逐项可查），三个审计问题的第一问，问的正是它。</p>
 <p><strong>把报错当 prompt 写。</strong> 报错是照着矫正模型的下一次尝试写的：给出正确名字，指路自查方法，文本随 toolResult 回到上下文，就是模型下一轮读到的输入。真实会话里模型一跳修正；把报错写清楚，错误率自己往下降。</p>
