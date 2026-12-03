@@ -941,12 +941,15 @@
             <description><![CDATA[沿 pi 的完整运行流程理解两件工具：启动时如何注册和激活，模型怎样发起调用，tool_search 如何让新工具进入下一次请求，codemode 如何执行脚本并把结果送回模型。]]></description>
             <content:encoded><![CDATA[<p><code>tool_search</code> 让模型搜索并启用工具，<code>codemode</code> 让模型写脚本调用其他工具。它们分别接收查询词和代码，都是 pi 的工具。</p>
 <p>要理解它们，需要把一次任务从头走完：启动时工具怎样进入 pi，用户输入后模型收到什么，模型返回工具调用后谁来执行，执行结果怎样回到下一次模型请求。这条外层流程相同，两件工具在执行阶段做的事情不同。</p>
+<!-- -->
 <p>先把 pi 的正常工具循环摆出来。以用户要求读取一个文件为例：</p>
 <div class="language-text codeBlockContainer_zGco theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_hN4B"><pre tabindex="0" class="prism-code language-text codeBlock_YCsJ thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_t_J6"><div class="token-line" style="color:#393A34"><span class="token plain">① 用户在 pi 输入任务</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">   → pi 整理对话消息和当前工具声明</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">   → 第一次请求模型</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">② 模型返回 read 的 toolCall，包含工具名和参数</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">   → pi 根据名字找到 read 的执行函数</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">   → pi 校验参数、执行工具、取得结果</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain" style="display:inline-block"></span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">③ pi 把工具结果加入对话</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">   → 再次请求模型</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">   → 模型根据结果回答，或继续发起工具调用</span><br></div></code></pre></div></div>
 <p>模型返回的 <code>toolCall</code> 是“请调用哪件工具、传什么参数”的数据，真正执行由 pi 完成。pi 的 <a href="https://github.com/earendil-works/pi/blob/8efd314fa3d3232ce197d8d7a6a5660530b9d83e/packages/agent/src/agent-loop.ts#L163" target="_blank" rel="noopener noreferrer" class=""><code>runLoop()</code></a> 负责推进这个循环：请求模型、检查回复中的工具调用、执行、加入结果、开始下一轮。以下按正常成功路径展开。</p>
 <p><code>tool_search</code> 和 <code>codemode</code> 都嵌在这条循环里。它们不会另起一个聊天模型，只是执行函数各有分工。</p>
+<p>两件工具的全旅程先画成一张地图：</p>
+<div class="myMarkmap_L_os"><svg width="auto" height="auto"></svg><div></div></div>
 <h2 class="anchor anchorTargetStickyNavbar_Pa9U" id="tool_search-工具">tool_search 工具<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-builtin-extensions-tools#tool_search-%E5%B7%A5%E5%85%B7" class="hash-link" aria-label="tool_search 工具的直接链接" title="tool_search 工具的直接链接" translate="no">​</a></h2>
-<h3 class="anchor anchorTargetStickyNavbar_Pa9U" id="先完成一次基本使用">先完成一次基本使用<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-builtin-extensions-tools#%E5%85%88%E5%AE%8C%E6%88%90%EF%BF%BD%E4%B8%80%E6%AC%A1%E5%9F%BA%E6%9C%AC%E4%BD%BF%E7%94%A8" class="hash-link" aria-label="先完成一次基本使用的直接链接" title="先完成一次基本使用的直接链接" translate="no">​</a></h3>
+<h3 class="anchor anchorTargetStickyNavbar_Pa9U" id="先完成一次基本使用">先完成一次基本使用<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-builtin-extensions-tools#%E5%85%88%E5%AE%8C%E6%88%90%E4%B8%80%E6%AC%A1%E5%9F%BA%E6%9C%AC%E4%BD%BF%E7%94%A8" class="hash-link" aria-label="先完成一次基本使用的直接链接" title="先完成一次基本使用的直接链接" translate="no">​</a></h3>
 <p>工具很多时，可以先让模型知道有检索入口，等需要时再提供具体工具的声明。声明包括工具名称、说明和参数结构，模型靠它决定怎样调用。</p>
 <p>这里用一个本地测试服务器做例子。它通过 MCP（接入外部工具服务器的通信协议）向 pi 提供一件回显工具：</p>
 <ul>
@@ -1003,8 +1006,8 @@
 <li class="">参数结构中的字段名与说明。</li>
 <li class="">所属命名空间的名称、描述和指引，例如 MCP 服务器信息。</li>
 </ul>
-<p>查询和文档都先拆分 camelCase、转小写、去停用词（删除 <code>a</code>、<code>the</code>、<code>with</code> 等常见、区分度低的英文词），再归并部分英文单复数。排名综合词频、查询词在工具集合中的稀有度、文档长度，只返回正分命中。</p>
-<p>当前分词只保留英文字母与数字。纯中文查询会得到空查询词，返回 <code>No matching tools found.</code>；中英混合查询依赖留下来的英文部分。工具说明书没有要求英文，也没有自动翻译或针对性错误提示，因此中文对话中不能保证模型会发出有效查询。使用英文工具名或关键词可以改善当前查询，但中文描述的检索仍受分词限制。</p>
+<p>查询和文档都先拆分 camelCase、转小写；纯英文按空格切，中文这类无空格文本交给 Unicode 分词器按词切。停用词过滤（删除 <code>a</code>、<code>the</code>、<code>with</code> 等区分度低的英文词）和单复数归并只对英文词做。排名综合词频、查询词在工具集合中的稀有度、文档长度，只返回正分命中。</p>
+<p>BM25 是词面匹配，不是语义检索：查询词和文档不共享词面就命中不了。工具描述多为英文，中文查询词对不上英文词面，因此中文对话中不能保证模型会发出有效查询；使用英文工具名或关键词更可靠。工具说明书没有要求英文，也没有自动翻译或针对性错误提示。</p>
 <p>它主要适合接入大量 MCP 工具，或者扩展、SDK 开发者批量提供延迟声明工具的场景。对后者，<code>exposure</code> 是每件工具的字段，可以在注册循环中统一设为 <code>deferred</code>。少量默认工具通常不需要检索，开启 tool_search 也不会自动隐藏它们的说明。</p>
 <h2 class="anchor anchorTargetStickyNavbar_Pa9U" id="codemode-工具">codemode 工具<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-builtin-extensions-tools#codemode-%E5%B7%A5%E5%85%B7" class="hash-link" aria-label="codemode 工具的直接链接" title="codemode 工具的直接链接" translate="no">​</a></h2>
 <h3 class="anchor anchorTargetStickyNavbar_Pa9U" id="先完成一次基本使用-1">先完成一次基本使用<a href="https://xpzero.github.io/blog/articles/ai-agent-learning/pi-builtin-extensions-tools#%E5%85%88%E5%AE%8C%E6%88%90%E4%B8%80%E6%AC%A1%E5%9F%BA%E6%9C%AC%E4%BD%BF%E7%94%A8-1" class="hash-link" aria-label="先完成一次基本使用的直接链接" title="先完成一次基本使用的直接链接" translate="no">​</a></h3>
